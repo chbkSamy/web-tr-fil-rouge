@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
-import { MAX_HISTORY, PORT, ROOMS } from './config.js';
+import { MAX_HISTORY, PORT, ROOMS, TYPING_TTL_MS } from './config.js';
 import { ackError, ackOk, validateAuthor, validateText } from './protocol.js';
 
 let nextId = 1;
@@ -13,9 +13,20 @@ function getRoom(room) {
       messages: [],
       membersByAuthor: new Map(),
       recentIds: new Map(),
+      typingByAuthor: new Map(),
     });
   }
   return roomState.get(room);
+}
+
+function clearTyping(room, author, socket) {
+  const state = getRoom(room);
+  const entry = state.typingByAuthor.get(author);
+  if (!entry || (socket && entry.socketId !== socket.id)) return;
+  clearTimeout(entry.timer);
+  state.typingByAuthor.delete(author);
+  const target = socket ? socket.to(room) : io.to(room);
+  target.emit('typing:update', { room, author, typing: false });
 }
 
 function membersOf(room) {
@@ -79,14 +90,18 @@ io.on('connection', (socket) => {
       const room = payload.room;
       if (!isKnownRoom(room)) return cb(ackError('UNKNOWN_ROOM', `Le salon "${room}" est inconnu.`));
 
-      socket.join(room);
-      socket.data.rooms.add(room);
       const state = getRoom(room);
-      const count = state.membersByAuthor.get(socket.data.author) ?? 0;
-      state.membersByAuthor.set(socket.data.author, count + 1);
+      if (!socket.data.rooms.has(room)) {
+        socket.join(room);
+        socket.data.rooms.add(room);
+        const count = state.membersByAuthor.get(socket.data.author) ?? 0;
+        state.membersByAuthor.set(socket.data.author, count + 1);
+        cb(ackOk({ room, history: [...state.messages], members: membersOf(room) }));
+        io.to(room).emit('presence:update', { room, members: membersOf(room) });
+        return;
+      }
 
       cb(ackOk({ room, history: [...state.messages], members: membersOf(room) }));
-      io.to(room).emit('presence:update', { room, members: membersOf(room) });
     } catch (error) {
       console.error('[io] room:join', error);
       cb(ackError('SERVER_ERROR', 'Erreur interne du serveur.'));
@@ -103,6 +118,7 @@ io.on('connection', (socket) => {
       if (!isKnownRoom(room)) return cb(ackError('UNKNOWN_ROOM', `Le salon "${room}" est inconnu.`));
       if (!socket.data.rooms.has(room)) return cb(ackError('NOT_IN_ROOM', "Vous n'êtes pas membre de ce salon."));
 
+      clearTyping(room, socket.data.author, socket);
       socket.leave(room);
       socket.data.rooms.delete(room);
       const state = getRoom(room);
@@ -148,6 +164,7 @@ io.on('connection', (socket) => {
       state.messages.push(message);
       if (state.messages.length > MAX_HISTORY) state.messages.splice(0, state.messages.length - MAX_HISTORY);
       rememberClientMessageId(state, socket.data.author, dedupId, message);
+      clearTyping(room, socket.data.author, socket);
 
       cb(ackOk({ message }));
       io.to(room).emit('message:new', message);
@@ -157,8 +174,37 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('typing', (payload) => {
+    if (!isPlainObject(payload) || typeof payload.room !== 'string' || typeof payload.typing !== 'boolean') return;
+    const room = payload.room;
+    if (!isKnownRoom(room) || !socket.data.rooms.has(room)) return;
+
+    const author = socket.data.author;
+    if (!payload.typing) {
+      clearTyping(room, author, socket);
+      return;
+    }
+
+    const state = getRoom(room);
+    const prev = state.typingByAuthor.get(author);
+    if (prev) clearTimeout(prev.timer);
+
+    const timer = setTimeout(() => {
+      const current = state.typingByAuthor.get(author);
+      if (current?.timer !== timer) return;
+      state.typingByAuthor.delete(author);
+      socket.to(room).emit('typing:update', { room, author, typing: false });
+    }, TYPING_TTL_MS);
+    timer.unref?.();
+
+    state.typingByAuthor.set(author, { socketId: socket.id, timer });
+    socket.to(room).emit('typing:update', { room, author, typing: true });
+  });
+
   socket.on('disconnecting', () => {
-    for (const room of socket.data.rooms) {
+    for (const room of socket.rooms) {
+      if (!isKnownRoom(room)) continue;
+      clearTyping(room, socket.data.author, socket);
       const state = getRoom(room);
       const count = state.membersByAuthor.get(socket.data.author) ?? 0;
       if (count <= 1) state.membersByAuthor.delete(socket.data.author);

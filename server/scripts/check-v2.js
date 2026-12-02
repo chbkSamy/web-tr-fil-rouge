@@ -192,13 +192,72 @@ try {
   }
 
   if (STAGE >= 2) {
-    console.log('STAGE>=2: présence/saisie non implémentés dans partie 1 (attendu).');
-  }
-  if (STAGE >= 3) {
-    console.log('STAGE>=3: checks accessibilité non implémentés dans partie 1 (attendu).');
+    {
+      const a1 = connectClient(url, 'Dup');
+      const a2 = connectClient(url, 'Dup');
+      const obs = connectClient(url, 'Obs');
+      sockets.push(a1, a2, obs);
+      await Promise.all([waitConnect(a1), waitConnect(a2), waitConnect(obs)]);
+
+      await emitAck(obs, 'room:join', { room: 'random' });
+      const joined1 = await emitAck(a1, 'room:join', { room: 'random' });
+      assert.equal(joined1.members.filter((m) => m === 'Dup').length, 1);
+      const joined2 = await emitAck(a2, 'room:join', { room: 'random' });
+      assert.equal(joined2.members.filter((m) => m === 'Dup').length, 1);
+
+      const leftOnce = waitEvent(obs, 'presence:update', (p) => p.room === 'random' && p.members.includes('Dup'), 2000);
+      a1.close();
+      await leftOnce;
+      await delay(150);
+      // still present because a2 connected
+      const stillThere = await emitAck(obs, 'room:join', { room: 'random' });
+      assert.ok(stillThere.members.includes('Dup'));
+
+      const leftAll = waitEvent(obs, 'presence:update', (p) => p.room === 'random' && !p.members.includes('Dup'), 2000);
+      a2.close();
+      await leftAll;
+
+      obs.close();
+    }
+
+    {
+      const alice = connectClient(url, 'Alice2');
+      const bob = connectClient(url, 'Bob2');
+      sockets.push(alice, bob);
+      await Promise.all([waitConnect(alice), waitConnect(bob)]);
+      await emitAck(alice, 'room:join', { room: 'tech' });
+      await emitAck(bob, 'room:join', { room: 'tech' });
+
+      let aliceTypingUpdates = 0;
+      alice.on('typing:update', () => { aliceTypingUpdates += 1; });
+      const bobSawTyping = waitEvent(bob, 'typing:update', (p) => p.room === 'tech' && p.author === 'Alice2' && p.typing === true, 2000);
+      alice.emit('typing', { room: 'tech', typing: true });
+      await bobSawTyping;
+      await delay(150);
+      assert.equal(aliceTypingUpdates, 0);
+
+      const bobSawStop = waitEvent(bob, 'typing:update', (p) => p.room === 'tech' && p.author === 'Alice2' && p.typing === false, 2000);
+      alice.emit('typing', { room: 'tech', typing: false });
+      await bobSawStop;
+
+      // expires after TTL
+      const bobSawTyping2 = waitEvent(bob, 'typing:update', (p) => p.room === 'tech' && p.author === 'Alice2' && p.typing === true, 2000);
+      alice.emit('typing', { room: 'tech', typing: true });
+      await bobSawTyping2;
+      const bobSawExpire = waitEvent(bob, 'typing:update', (p) => p.room === 'tech' && p.author === 'Alice2' && p.typing === false, 4500);
+      await bobSawExpire;
+
+      alice.close(); bob.close();
+    }
+
+    console.log('OK: checks v2 stage 2 passés.');
   }
 
-  console.log('OK: checks v2 partie 1 passés.');
+  if (STAGE >= 3) {
+    console.log('STAGE>=3: checks accessibilité non implémentés dans partie 3 (attendu).');
+  }
+
+  console.log(`OK: checks v2 stage ${STAGE >= 2 ? 2 : 1} passés.`);
 } finally {
   for (const s of sockets) try { s.close(); } catch {}
   const exit = once(server, 'exit');

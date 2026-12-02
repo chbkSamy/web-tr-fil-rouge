@@ -10,10 +10,12 @@ const {
   rooms,
   messages,
   members,
+  typingAuthors,
   connect,
   disconnect,
   joinRoom,
   sendMessage,
+  notifyTyping,
 } = useSocket();
 
 const authorInput = ref('');
@@ -43,6 +45,13 @@ const statusClass = computed(() => {
   return 'idle';
 });
 
+const typingLabel = computed(() => {
+  const list = typingAuthors.value;
+  if (list.length === 0) return '';
+  if (list.length === 1) return `${list[0]} est en train d'écrire…`;
+  return `${list.join(', ')} sont en train d'écrire…`;
+});
+
 async function scrollToBottom() {
   await nextTick();
   if (messagesEl.value) messagesEl.value.scrollTop = messagesEl.value.scrollHeight;
@@ -70,6 +79,10 @@ function onKeydown(event) {
     event.preventDefault();
     handleSend();
   }
+}
+
+function onTextInput() {
+  notifyTyping(text.value.trim().length > 0);
 }
 
 function formatTime(iso) {
@@ -135,6 +148,7 @@ onUnmounted(disconnect);
       </div>
 
       <footer class="composer">
+        <p v-if="typingLabel" class="typing-indicator">{{ typingLabel }}</p>
         <p v-if="errorMessage" class="error-text" role="alert">{{ errorMessage }}</p>
         <div class="composer-row">
           <input
@@ -166,6 +180,7 @@ onUnmounted(disconnect);
             class="input composer-input"
             :placeholder="isConnected ? `Message dans #${currentRoom}...` : 'Connectez-vous d’abord'"
             :disabled="!isConnected || sending"
+            @input="onTextInput"
             @keydown="onKeydown"
           />
           <button class="btn btn-primary" :disabled="!canSend" @click="handleSend">
@@ -220,6 +235,7 @@ onUnmounted(disconnect);
 .btn-primary { background:#6366f1; color:#fff; }
 .btn-secondary { background:#334155; color:#e2e8f0; }
 .btn:disabled { opacity:0.5; cursor:not-allowed; }
+.typing-indicator { color:#94a3b8; font-size:0.8rem; font-style:italic; }
 .error-text { color:#ef4444; font-size:0.8rem; }
 @media (max-width: 800px) { .layout { grid-template-columns:1fr; } .members-block { margin-top:0; } }
 </style>
