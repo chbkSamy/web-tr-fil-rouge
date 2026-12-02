@@ -63,3 +63,30 @@
 - `id` repart Ã  `1` aprÃ¨s un redÃ©marrage du serveur. Le client vide sa liste Ã  chaque nouvelle connexion pour Ã©viter les doublons.
 - L'identitÃ© est liÃ©e Ã  la connexion, pas Ã  la page ni Ã  l'utilisateur : changer de pseudo impose de rouvrir une connexion.
 - Le client doit gÃ©rer lui-mÃªme les Ã©tats de connexion et l'affichage du code de fermeture, ce que le navigateur faisait en partie pour SSE.
+
+## Observations v2 (partie 1)
+
+### Démarrage et vérifications
+- Serveur : http://localhost:3000 (Socket.IO).
+- Tests de validation : 
+pm test depuis la racine.
+- Vérification d'intégration : 
+pm run check depuis la racine (server/scripts/check-v2.js).
+
+### Ce que Socket.IO a apporté
+- Reconnexion automatique gérée par la bibliothèque côté client.
+- Handshake d'authentification (uth.author) validé côté serveur par middleware, sans message applicatif hello/welcome.
+- Rooms natives pour les salons et diffusion ciblée.
+- Accusés de réception (ck) intégrés aux émissions client, avec timeout côté client.
+- Suppression d'une grande partie du protocole maison : plus d'enveloppe {v,type,payload}, moins de parsing/dispatch manuel.
+
+### Ce que Socket.IO a fait perdre / changé
+- Moins de contrôle bas niveau sur les trames et codes de fermeture WebSocket.
+- Dépendance à une bibliothèque et à son format de transport/négociation.
+- L'appartenance aux rooms n'est pas restaurée automatiquement après reconnexion : le client doit re-join.
+- La logique métier (validation, autorisation de salon, historique, idempotence) reste applicative.
+
+### Limites assumées en partie 1
+- Présence/saisie et accessibilité complète traitées en parties 2/3.
+- staff accessible sans contrôle de rôle (rôles en v2.5).
+- Historique et état en mémoire, perdus au redémarrage.
