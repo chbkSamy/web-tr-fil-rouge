@@ -90,3 +90,15 @@ pm run check depuis la racine (server/scripts/check-v2.js).
 - Pr�sence/saisie et accessibilit� compl�te trait�es en parties 2/3.
 - staff accessible sans contr�le de r�le (r�les en v2.5).
 - Historique et �tat en m�moire, perdus au red�marrage.
+
+## Observations v2 (parties 2-3)
+
+### Partie 2 — présence et saisie
+- Présence dédoublonnée par `author` (Map auteur -> nb sockets) ; mise à jour sur join/leave/disconnecting.
+- `typing` envoyé en volatile, throttlé côté client (~2 s) et expiré côté serveur (`TYPING_TTL_MS=3000`) ; diffusion room sauf émetteur.
+- Limite : identité faible (pseudo), donc la présence reste un proxy.
+
+### Partie 3 — accessibilité et intégration
+- Région `aria-live="polite"` dédiée (`sr-only`, présente au chargement) pour annonces connexion/reconnexion et nouveaux messages des autres.
+- L'indicateur de saisie reste visuel uniquement (non annoncé SR) pour éviter le bruit.
+- Nettoyage v1 : plus de `ws`/`useWebSocket`/`/ws/v1` dans le code applicatif ; docs v1 marquées historiques.

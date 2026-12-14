@@ -22,6 +22,8 @@ const authorInput = ref('');
 const text = ref('');
 const sending = ref(false);
 const messagesEl = ref(null);
+const liveMessage = ref('');
+let wasDisconnected = false;
 
 const isBusy = computed(() => status.value === 'connecting');
 const isConnected = computed(() => status.value === 'connected');
@@ -51,6 +53,11 @@ const typingLabel = computed(() => {
   if (list.length === 1) return `${list[0]} est en train d'écrire…`;
   return `${list.join(', ')} sont en train d'écrire…`;
 });
+
+function announce(text) {
+  liveMessage.value = '';
+  nextTick(() => { liveMessage.value = text; });
+}
 
 async function scrollToBottom() {
   await nextTick();
@@ -89,13 +96,31 @@ function formatTime(iso) {
   return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 }
 
-watch(() => messages.value.length, scrollToBottom);
-watch(currentRoom, scrollToBottom);
+watch([() => currentRoom.value, () => messages.value.length], ([room, next], [oldRoom, prev]) => {
+  scrollToBottom();
+  if (room !== oldRoom || next !== prev + 1) return;
+  const msg = messages.value[next - 1];
+  if (msg && msg.author !== author.value) announce(`Nouveau message de ${msg.author} dans ${room}.`);
+});
+watch(status, (value) => {
+  if (value === 'connected') {
+    announce(wasDisconnected ? `Reconnecté au salon ${currentRoom.value}.` : `Connecté au salon ${currentRoom.value}.`);
+    wasDisconnected = false;
+  } else if (value === 'disconnected') {
+    wasDisconnected = true;
+    announce('Connexion perdue. Reconnexion en cours.');
+  } else if (value === 'error') {
+    announce('Erreur de connexion.');
+  } else if (value === 'idle') {
+    wasDisconnected = false;
+  }
+});
 onUnmounted(disconnect);
 </script>
 
 <template>
   <div class="chat-container">
+    <p class="sr-only" aria-live="polite" aria-atomic="true">{{ liveMessage }}</p>
     <div class="salon-wrapper">
       <header class="header">
         <div class="header-title">
@@ -194,6 +219,7 @@ onUnmounted(disconnect);
 
 <style scoped>
 .chat-container { display:flex; flex-direction:column; height:100vh; max-width:1100px; margin:0 auto; padding:1rem; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,1px,1px); white-space:nowrap; border:0; }
 .salon-wrapper { display:flex; flex-direction:column; height:100%; gap:0.75rem; }
 .header { display:flex; align-items:center; justify-content:space-between; padding:0.75rem 1rem; background:#1a1d27; border:1px solid #2e3346; border-radius:8px; }
 .header-title { display:flex; align-items:center; gap:0.5rem; }

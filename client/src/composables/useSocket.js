@@ -117,6 +117,9 @@ export function useSocket() {
     });
 
     socket.on('disconnect', (reason) => {
+      clearRemoteTimers();
+      clearLocalTyping(false);
+      typingByRoom.value = emptyRoomState();
       status.value = reason === 'io client disconnect' ? 'idle' : 'disconnected';
       if (reason !== 'io client disconnect') {
         errorMessage.value = 'Connexion perdue. Reconnexion en cours...';

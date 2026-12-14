@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
@@ -14,7 +14,7 @@ const candidates = [
   join(here, '..', '..', 'node_modules', 'socket.io-client', 'build', 'esm', 'index.js'),
 ];
 const clientIoPath = candidates.find((p) => existsSync(p));
-if (!clientIoPath) throw new Error('socket.io-client introuvable. Installez les dépendances (client/server).');
+if (!clientIoPath) throw new Error('socket.io-client introuvable. Installez les dÃ©pendances (client/server).');
 const { io: ioClient } = await import(pathToFileURL(clientIoPath).href);
 
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +53,7 @@ async function waitForPort(port, timeoutMs = 4000) {
     }
     await delay(50);
   }
-  throw new Error(`Serveur non prêt sur ${port}`);
+  throw new Error(`Serveur non prÃªt sur ${port}`);
 }
 
 function connectClient(url, author) {
@@ -250,17 +250,33 @@ try {
       alice.close(); bob.close();
     }
 
-    console.log('OK: checks v2 stage 2 passés.');
-  }
+}
 
   if (STAGE >= 3) {
-    console.log('STAGE>=3: checks accessibilité non implémentés dans partie 3 (attendu).');
+    const { readFileSync } = await import('node:fs');
+    const project = join(serverDir, '..');
+    const chat = readFileSync(join(project, 'client', 'src', 'components', 'ChatRoom.vue'), 'utf8');
+    assert.match(chat, /aria-live="polite"/);
+    assert.match(chat, /class="sr-only"/);
+    assert.doesNotMatch(chat, /<[^>]+\bmessages-list\b[^>]*aria-live/);
+    for (const pth of [
+      join(project, 'client', 'src', 'composables', 'useSocket.js'),
+      join(project, 'client', 'src', 'components', 'ChatRoom.vue'),
+      join(project, 'server', 'src', 'index.js'),
+    ]) {
+      const src = readFileSync(pth, 'utf8');
+      assert.doesNotMatch(src, /\buseWebSocket\b/);
+      assert.doesNotMatch(src, /\bnew WebSocket\b/);
+      assert.doesNotMatch(src, /from 'ws'/);
+    }
   }
 
-  console.log(`OK: checks v2 stage ${STAGE >= 2 ? 2 : 1} passés.`);
+  console.log(`OK: checks v2 stage ${STAGE >= 3 ? 3 : STAGE >= 2 ? 2 : 1} passes.`);
 } finally {
   for (const s of sockets) try { s.close(); } catch {}
   const exit = once(server, 'exit');
   server.kill('SIGTERM');
   await Promise.race([exit, delay(3000).then(() => server.kill('SIGKILL'))]);
 }
+
+

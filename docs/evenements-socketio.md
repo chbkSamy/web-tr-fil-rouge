@@ -1,4 +1,4 @@
-# Événements Socket.IO — v2
+﻿# Événements Socket.IO — v2
 
 ## Conventions
 
@@ -31,8 +31,8 @@
 | `message:send` | C→S | serveur puis room | `{ room, text, clientMessageId }` | `{ ok, message }` / erreur |
 | `message:new` | S→C | room (émetteur inclus) | `{ id, room, author, text, at, clientMessageId? }` | non |
 | `presence:update` | S→C | room | `{ room, members[] }` | non |
-| `typing` | C→S | serveur puis room sauf émetteur | `{ room, typing }` | non (volatile, partie 2) |
-| `typing:update` | S→C | room sauf émetteur | `{ room, author, typing }` | non (partie 2) |
+| `typing` | C→S | serveur puis room sauf émetteur | `{ room, typing }` | non (volatile) |
+| `typing:update` | S→C | room sauf émetteur | `{ room, author, typing }` | non |
 
 ## Accusés et erreurs
 
@@ -49,12 +49,13 @@ Format succès : `{ ok: true, ... }`. Format échec : `{ ok: false, error: { cod
 
 Garanties : l'ack `message:send` signifie que le serveur a accepté et persisté en mémoire le message ; il ne garantit pas la réception par tous les clients.
 
-## Présence et saisie (prévu partie 2)
+## Présence et saisie (implémenté)
 
 - Présence dédoublonnée par `author` (proxy d'utilisateur sans auth). Deux onglets même pseudo = une entrée ; départ au dernier onglet.
 - `presence:update` envoie la liste complète à chaque changement.
-- Nettoyage sur `disconnecting` (rooms encore disponibles).
-- `typing` : signal volatile, throttlé client (≤1/2s), expiration serveur ~3s, ciblage room sauf émetteur.
+- Nettoyage sur `disconnecting` (rooms encore disponibles) et sur `leave`.
+- `typing` : signal volatile, throttlé client (≤1/2s), expiration serveur ~3s (`TYPING_TTL_MS`), ciblage room sauf émetteur.
+- `typing:update` n'est pas annoncé aux lecteurs d'écran ; l'UI l'affiche visuellement.
 
 ## Scénarios
 
@@ -72,7 +73,7 @@ Garanties : l'ack `message:send` signifie que le serveur a accepté et persisté
 4. Côté Bob, Socket.IO passe en reconnexion automatique ; à la reconnexion, Bob re-émet `room:join`.
 
 ### 3. Payload invalide et salon non rejoint
-1. Client émet `message:send {room:"general", text:""}` sans être membre → ack `{ok:false,error:{code:"NOT_IN_ROOM"}}` (ou `INVALID_TEXT` selon ordre ; l'implémentation vérifie appartenance puis texte).
+1. Client émet `message:send {room:"general", text:""}` sans être membre → ack `{ok:false,error:{code:"NOT_IN_ROOM"}}` (l'implémentation vérifie l'appartenance avant le texte).
 2. Client rejoint `general`, émet `message:send {room:"general", text:""}` → ack `{ok:false,error:{code:"INVALID_TEXT"}}`.
 3. Le texte reste dans l'input côté UI ; aucune diffusion `message:new`.
 
